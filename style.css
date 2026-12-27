@@ -18,7 +18,7 @@ nav{display:flex;gap:5px;justify-content:center;overflow:auto;padding:10px 12px 
 #settingsToggle{min-width:42px;justify-content:center;font-weight:700;color:var(--accent)}#settingsToggle[aria-expanded=true]{background:var(--soft);border-color:var(--accent)}nav{justify-content:center}
 @media(max-width:760px){.brand{flex:1;min-width:0;max-width:none}.tools{flex-shrink:0;gap:6px}.tools button{min-height:42px}#settingsToggle{padding:8px 11px}.settings .setting-font{grid-column:1/7;width:100%;justify-content:center}.settings .setting-font input{max-width:240px;width:100%;flex:1}.settings .setting-font output{min-width:35px}.settings .setting-font label{font-size:17px}.settings .setting-button{grid-row:2}.settings[hidden]{display:none!important}}
 
-/* CND 1.0.4: herramientas y botón Aa permanecen visibles solo mientras el panel está abierto. */
+/* CND 1.0.6: encabezado fijo siempre; las herramientas son plegables. */
 .reader .block,.reader .quiz{scroll-margin-top:calc(var(--reading-tools-offset,0px) + 15px)}
-.reading-toolbar.is-sticky{position:sticky;top:0;z-index:20;background:var(--paper);box-shadow:0 4px 10px #00000010}
-@media(min-width:761px){.reading-toolbar.is-sticky ~ main .toc{top:calc(var(--reading-tools-offset,0px) + 16px);max-height:calc(85vh - var(--reading-tools-offset,0px));}}
+.reading-toolbar{position:sticky;top:0;z-index:20;background:var(--paper);box-shadow:0 4px 10px #00000010}
+@media(min-width:761px){.reading-toolbar ~ main .toc{top:calc(var(--reading-tools-offset,0px) + 16px);max-height:calc(85vh - var(--reading-tools-offset,0px));}}

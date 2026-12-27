@@ -34,23 +34,20 @@ const voiceUnavailable='La voz Google español de Estados Unidos (es-US) no est�
 const androidVoiceError='No se pudo iniciar la lectura en español. Revisa que el motor de texto a voz de Android tenga una voz en español instalada y vuelve a intentar.';
 const readingToolbar=$('#readingToolbar');
 function syncToolbarOffset(){
- const height=readingToolbar.classList.contains('is-sticky')?Math.ceil(readingToolbar.getBoundingClientRect().height):0;
+ const height=Math.ceil(readingToolbar.getBoundingClientRect().height);
  document.documentElement.style.setProperty('--reading-tools-offset',height+'px')
 }
 function setSettings(open){
- const b=$('#settingsToggle'),wasSticky=readingToolbar.classList.contains('is-sticky'),scrollY=window.scrollY;
- const oldHeight=readingToolbar.getBoundingClientRect().height,headerHeight=readingToolbar.querySelector('header').getBoundingClientRect().height;
- const keepReading=!open&&wasSticky&&scrollY>headerHeight;
- // Al cerrar mientras se lee, el foco no debe arrastrar la página al encabezado.
- if(keepReading&&readingToolbar.contains(document.activeElement))main.focus({preventScroll:true});
- $('#settings').hidden=!open;
- readingToolbar.classList.toggle('is-sticky',open);
+ const b=$('#settingsToggle'),panel=$('#settings'),scrollY=window.scrollY;
+ const changed=panel.hidden===open;
+ // El encabezado siempre permanece fijo. No dejar foco en un control oculto.
+ if(!open&&panel.contains(document.activeElement))b.focus({preventScroll:true});
+ panel.hidden=!open;
  b.setAttribute('aria-expanded',String(open));b.title=open?'Ocultar herramientas de lectura':'Mostrar herramientas de lectura';
  syncToolbarOffset();
- if(keepReading){
-  const lostHeight=oldHeight-readingToolbar.getBoundingClientRect().height;
-  window.scrollTo({top:Math.max(0,scrollY-lostHeight),behavior:'instant'});
- }
+ // La altura del encabezado y el contenido en flujo cambian por igual:
+ // conservar el desplazamiento mantiene el pasaje respecto al encabezado.
+ if(changed&&scrollY>0&&!$('#app').hidden)window.scrollTo({top:scrollY,behavior:'instant'});
 }
 if(typeof ResizeObserver==='function')new ResizeObserver(syncToolbarOffset).observe(readingToolbar);
 window.addEventListener('resize',syncToolbarOffset);
@@ -103,12 +100,12 @@ $('#unlock').onsubmit=async e=>{
   // Solicitar el guardado únicamente después de descifrar correctamente.
   offerPasswordSave(password);
   p.value='';p.type='password';$('#passwordToggle').setAttribute('aria-label','Mostrar contraseña');$('#passwordToggle').title='Mostrar contraseña';$('#passwordToggle').setAttribute('aria-pressed','false');
-  status.textContent='';$('#login').hidden=true;$('#app').hidden=false;route('library')
+  status.textContent='';$('#login').hidden=true;$('#app').hidden=false;syncToolbarOffset();route('library')
  }catch(err){status.textContent=err.message==='Failed to fetch'?'No se pudo conectar con la biblioteca.':err.message}
  finally{b.disabled=false}
 };
 $('#unlock button[type=submit]').disabled=false;
-$('#logout').onclick=()=>{stop();setSettings(false);state.data=null;state.doc=null;main.replaceChildren();$('#app').hidden=true;$('#login').hidden=false;$('#password').focus();location.hash=''};
+$('#logout').onclick=()=>{stop();setSettings(false);state.data=null;state.doc=null;main.replaceChildren();$('#app').hidden=true;syncToolbarOffset();$('#login').hidden=false;$('#password').focus();location.hash=''};
 $('#home').onclick=()=>route('library');document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>route(b.dataset.view));
 function route(view,tag=null){stop();state.view=view;state.tag=tag;state.query='';state.doc=null;render();window.scrollTo(0,0)}
 const normalize=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
