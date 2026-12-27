@@ -32,7 +32,28 @@ function selectedVoice(){
 }
 const voiceUnavailable='La voz Google español de Estados Unidos (es-US) no está disponible en este dispositivo o navegador.';
 const androidVoiceError='No se pudo iniciar la lectura en español. Revisa que el motor de texto a voz de Android tenga una voz en español instalada y vuelve a intentar.';
-function setSettings(open){const b=$('#settingsToggle');$('#settings').hidden=!open;b.setAttribute('aria-expanded',String(open));b.title=open?'Ocultar herramientas de lectura':'Mostrar herramientas de lectura'}
+const readingToolbar=$('#readingToolbar');
+function syncToolbarOffset(){
+ const height=readingToolbar.classList.contains('is-sticky')?Math.ceil(readingToolbar.getBoundingClientRect().height):0;
+ document.documentElement.style.setProperty('--reading-tools-offset',height+'px')
+}
+function setSettings(open){
+ const b=$('#settingsToggle'),wasSticky=readingToolbar.classList.contains('is-sticky'),scrollY=window.scrollY;
+ const oldHeight=readingToolbar.getBoundingClientRect().height,headerHeight=readingToolbar.querySelector('header').getBoundingClientRect().height;
+ const keepReading=!open&&wasSticky&&scrollY>headerHeight;
+ // Al cerrar mientras se lee, el foco no debe arrastrar la página al encabezado.
+ if(keepReading&&readingToolbar.contains(document.activeElement))main.focus({preventScroll:true});
+ $('#settings').hidden=!open;
+ readingToolbar.classList.toggle('is-sticky',open);
+ b.setAttribute('aria-expanded',String(open));b.title=open?'Ocultar herramientas de lectura':'Mostrar herramientas de lectura';
+ syncToolbarOffset();
+ if(keepReading){
+  const lostHeight=oldHeight-readingToolbar.getBoundingClientRect().height;
+  window.scrollTo({top:Math.max(0,scrollY-lostHeight),behavior:'instant'});
+ }
+}
+if(typeof ResizeObserver==='function')new ResizeObserver(syncToolbarOffset).observe(readingToolbar);
+window.addEventListener('resize',syncToolbarOffset);
 function applyPrefs(){
  document.body.dataset.theme=prefs.theme==='dark'?'dark':'sepia';
  document.documentElement.style.setProperty('--reading',prefs.size+'px');
@@ -41,11 +62,10 @@ function applyPrefs(){
  $('#lineValue').textContent=lineNames[prefs.line]||'Normal';
  $('#lineToggle').title='Interlineado: '+$('#lineValue').textContent+' · cambiar';
  $('#lineToggle').setAttribute('aria-label',$('#lineToggle').title);
- $('#themeValue').textContent=prefs.theme==='dark'?'Nocturno':'Sepia';
- $('#themeToggle').title='Tema: '+$('#themeValue').textContent+' · cambiar';
+ $('#themeValue').textContent=prefs.theme==='dark'?'Sepia':'Nocturno';
+ $('#themeToggle').title='Cambiar a tema '+$('#themeValue').textContent;
  $('#themeToggle').setAttribute('aria-label',$('#themeToggle').title);
- $('#themeToggle').setAttribute('aria-pressed',String(prefs.theme==='dark'));
- const t=$('#themeIcon');t.innerHTML=prefs.theme==='dark'?'<path d="M20.8 14.3A9 9 0 0 1 9.7 3.2 9 9 0 1 0 20.8 14.3Z"/>':'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/>';
+ const t=$('#themeIcon');t.innerHTML=prefs.theme!=='dark'?'<path d="M20.8 14.3A9 9 0 0 1 9.7 3.2 9 9 0 1 0 20.8 14.3Z"/>':'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/>';
  $('#rateValue').textContent=Number(prefs.rate)+'×';
  $('#rateToggle').title='Velocidad de voz: '+$('#rateValue').textContent+' · cambiar';
  $('#rateToggle').setAttribute('aria-label',$('#rateToggle').title);
@@ -60,7 +80,34 @@ $('#lineToggle').onclick=()=>{prefs.line=cycle(lineSteps,prefs.line);applyPrefs(
 $('#themeToggle').onclick=()=>{prefs.theme=prefs.theme==='dark'?'sepia':'dark';applyPrefs()};
 $('#rateToggle').onclick=()=>{prefs.rate=cycle(rateSteps,prefs.rate);applyPrefs()};
 $('#passwordToggle').onclick=()=>{const p=$('#password'),b=$('#passwordToggle'),show=p.type==='password';p.type=show?'text':'password';const label=show?'Ocultar contraseña':'Mostrar contraseña';b.title=label;b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',String(show));p.focus()};
-$('#unlock').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]'),p=$('#password'),status=$('#loginStatus');b.disabled=true;status.textContent='Abriendo biblioteca…';try{const response=await fetch('biblioteca.enc.json',{cache:'no-store'});if(!response.ok)throw Error('No se ha publicado la biblioteca cifrada.');const payload=await response.json();try{state.data=CND.upgrade(await CND.open(payload,p.value))}catch(err){throw Error('Contraseña incorrecta o biblioteca dañada.')}p.value='';p.type='password';$('#passwordToggle').setAttribute('aria-label','Mostrar contraseña');$('#passwordToggle').title='Mostrar contraseña';$('#passwordToggle').setAttribute('aria-pressed','false');status.textContent='';$('#login').hidden=true;$('#app').hidden=false;route('library')}catch(err){status.textContent=err.message==='Failed to fetch'?'No se pudo conectar con la biblioteca.':err.message}finally{b.disabled=false}};
+// Solo el gestor de contraseñas del navegador puede persistir la credencial.
+function offerPasswordSave(password){
+ if(!window.isSecureContext||typeof window.PasswordCredential!=='function'||typeof navigator.credentials?.store!=='function')return;
+ try{
+  const credential=new PasswordCredential({id:'CND',password});
+  // El rechazo o la falta de permiso no deben impedir el acceso a la biblioteca.
+  Promise.resolve(navigator.credentials.store(credential)).catch(()=>{});
+ }catch{}
+}
+$('#unlock').onsubmit=async e=>{
+ e.preventDefault();
+ const b=e.target.querySelector('button[type=submit]'),p=$('#password'),status=$('#loginStatus');
+ if(b.disabled)return;
+ const password=p.value;
+ b.disabled=true;status.textContent='Abriendo biblioteca…';
+ try{
+  const response=await fetch('biblioteca.enc.json',{cache:'no-store'});
+  if(!response.ok)throw Error('No se ha publicado la biblioteca cifrada.');
+  const payload=await response.json();
+  try{state.data=CND.upgrade(await CND.open(payload,password))}catch(err){throw Error('Contraseña incorrecta o biblioteca dañada.')}
+  // Solicitar el guardado únicamente después de descifrar correctamente.
+  offerPasswordSave(password);
+  p.value='';p.type='password';$('#passwordToggle').setAttribute('aria-label','Mostrar contraseña');$('#passwordToggle').title='Mostrar contraseña';$('#passwordToggle').setAttribute('aria-pressed','false');
+  status.textContent='';$('#login').hidden=true;$('#app').hidden=false;route('library')
+ }catch(err){status.textContent=err.message==='Failed to fetch'?'No se pudo conectar con la biblioteca.':err.message}
+ finally{b.disabled=false}
+};
+$('#unlock button[type=submit]').disabled=false;
 $('#logout').onclick=()=>{stop();setSettings(false);state.data=null;state.doc=null;main.replaceChildren();$('#app').hidden=true;$('#login').hidden=false;$('#password').focus();location.hash=''};
 $('#home').onclick=()=>route('library');document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>route(b.dataset.view));
 function route(view,tag=null){stop();state.view=view;state.tag=tag;state.query='';state.doc=null;render();window.scrollTo(0,0)}
@@ -119,6 +166,6 @@ function speak(b,text){
  }
  next()
 }
-function reader(){const d=state.doc;const layout=el('div','reader-layout'),toc=el('details','toc'),summary=el('summary','','Índice del tema');toc.open=innerWidth>760;toc.append(summary);const art=el('article','reader');const bar=el('div','reader-head');bar.append(btn('← Volver',()=>route(state.back?.view||'library',state.back?.tag)),btn(marks.has(d.id)?'★ Guardado':'☆ Guardar',e=>{toggleMark(d.id);e.currentTarget.textContent=marks.has(d.id)?'★ Guardado':'☆ Guardar'}));art.append(bar,el('h1','',d.title));appendTopicTags(art,d.tags);const norm=state.data.laws.filter(l=>l.tags.some(t=>d.tags.includes(t)));if(norm.length){const rel=el('div','related');rel.append(el('strong','','Normas relacionadas'));for(const l of norm)rel.append(external(l));art.append(rel)}d.blocks.forEach((block,i)=>{const sec=el('section','block');sec.id='apartado-'+i;const hd=el('div','block-head'),audio=btn('',()=>speak(audio,block.heading+'\n'+block.text),'audio');icon(audio,false);hd.append(el('h2','',block.heading||'Introducción'),audio);sec.append(hd,el('div','prose',block.text));art.append(sec);toc.append(btn(block.heading||'Introducción',()=>{sec.scrollIntoView({behavior:'smooth'});if(innerWidth<=760)toc.open=false}))});if(d.quiz.length){const quiz=el('section','quiz');quiz.id='quiz';art.append(quiz);toc.append(btn('Evaluación',()=>quiz.scrollIntoView({behavior:'smooth'})));makeQuiz(quiz,d)}else art.append(el('p','muted','Este tema no incluye evaluación en el material original.'));layout.append(toc,art);main.append(layout)}
+function reader(){const d=state.doc;const layout=el('div','reader-layout'),toc=el('details','toc'),summary=el('summary','','Índice del tema');toc.open=innerWidth>760;toc.append(summary);const art=el('article','reader');const bar=el('div','reader-head');bar.append(btn('← Volver',()=>route(state.back?.view||'library',state.back?.tag)),btn(marks.has(d.id)?'★ Guardado':'☆ Guardar',e=>{toggleMark(d.id);e.currentTarget.textContent=marks.has(d.id)?'★ Guardado':'☆ Guardar'}));art.append(bar,el('h1','',d.title));appendTopicTags(art,d.tags);const norm=state.data.laws.filter(l=>l.tags.some(t=>d.tags.includes(t)));if(norm.length){const rel=el('div','related');rel.append(el('strong','','Normas relacionadas'));for(const l of norm)rel.append(external(l));art.append(rel)}d.blocks.forEach((block,i)=>{const sec=el('section','block');sec.id='apartado-'+i;const hd=el('div','block-head'),audio=btn('',()=>speak(audio,block.heading+'\n'+block.text),'audio');icon(audio,false);hd.append(el('h2','',block.heading||'Introducción'),audio);sec.append(hd,el('div','prose',block.text));art.append(sec);toc.append(btn(block.heading||'Introducción',()=>{if(innerWidth<=760)toc.open=false;sec.scrollIntoView({behavior:'smooth'})}))});if(d.quiz.length){const quiz=el('section','quiz');quiz.id='quiz';art.append(quiz);toc.append(btn('Evaluación',()=>{if(innerWidth<=760)toc.open=false;quiz.scrollIntoView({behavior:'smooth'})}));makeQuiz(quiz,d)}else art.append(el('p','muted','Este tema no incluye evaluación en el material original.'));layout.append(toc,art);main.append(layout)}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function makeQuiz(box,d,previous=[]){box.replaceChildren(el('h2','','Evaluación del tema'),el('p','muted','Escoge una respuesta por pregunta. Las soluciones se muestran al finalizar.'));const form=el('form'),all=[],orders=[];d.quiz.forEach((q,i)=>{const f=el('fieldset','question'),legend=el('legend','',(i+1)+'. '+q.question);f.append(legend);const order=shuffle(q.options.map((_,j)=>j));if(previous[i]&&order.every((v,j)=>v===previous[i][j]))order.push(order.shift());orders.push(order);const items=[];for(const j of order){const label=el('label','option'),input=el('input');input.type='radio';input.name='q'+i;input.value=j;input.required=true;label.append(input,el('span','',q.options[j]));f.append(label);items.push({label,input,j})}const feedback=el('div','feedback');feedback.hidden=true;f.append(feedback);form.append(f);all.push({items,feedback,q})});const result=el('p','notice');result.hidden=true;result.setAttribute('role','status');const submit=el('button','primary','Finalizar evaluación');submit.type='submit';const retry=btn('Repetir evaluación',()=>{makeQuiz(box,d,orders);box.scrollIntoView({behavior:'smooth'})});retry.hidden=true;const row=el('div','row');row.append(submit,retry);form.append(row,result);box.append(form);form.onsubmit=e=>{e.preventDefault();let score=0;for(const {items,feedback,q} of all){const chosen=items.find(o=>o.input.checked);if(chosen.j===q.correct)score++;for(const o of items){o.input.disabled=true;if(o.j===q.correct)o.label.classList.add('correct');else if(o.input.checked)o.label.classList.add('incorrect')}feedback.hidden=false;feedback.textContent=(chosen.j===q.correct?'Correcto. ': 'Incorrecto. Respuesta correcta: '+q.options[q.correct]+'\n')+q.explanation}result.hidden=false;result.textContent='Resultado: '+score+' de '+all.length+' ('+Math.round(score/all.length*100)+' %).';submit.hidden=true;retry.hidden=false;result.scrollIntoView({behavior:'smooth',block:'center'})}}
